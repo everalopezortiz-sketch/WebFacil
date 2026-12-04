@@ -8,7 +8,6 @@ import { Bell, CalendarDays, LayoutGrid, Scissors, Tag, UserRound, Clock, Calend
 import { toast } from 'sonner'
 import BookingOverview from './BookingOverview'
 import AgendaShareDialog from './AgendaShareDialog'
-import { TreatmentFollowups } from './TreatmentNotifications'
 import WeeklyCalendar from './WeeklyCalendar'
 import ServicesManager from './ServicesManager'
 import ServiceCategoriesManager from './ServiceCategoriesManager'
@@ -17,7 +16,7 @@ import AvailabilityEditor from './AvailabilityEditor'
 import TimeOffManager from './TimeOffManager'
 import BookingSettings from './BookingSettings'
 
-export default function BookingManager({ supabase, profile, treatmentAlerts }) {
+export default function BookingManager({ supabase, profile, treatmentAlerts, onOpenFollowups }) {
   const [sub, setSub] = useState('agenda')
   const [data, setData] = useState({ settings: null, categories: [], services: [], staff: [], staffServices: [], availability: [], timeOff: [], appts: [] })
   const [loading, setLoading] = useState(true)
@@ -112,14 +111,13 @@ export default function BookingManager({ supabase, profile, treatmentAlerts }) {
               overdueCount > 0 && overdueCount + (overdueCount === 1 ? ' vencido' : ' vencidos'),
             ].filter(Boolean).join(' · ')}</p>
           </div>
-          {sub !== 'seguimiento' && <Button variant="outline" size="sm" onClick={() => setSub('seguimiento')}>Ver seguimientos</Button>}
+          <Button variant="outline" size="sm" onClick={onOpenFollowups}>Ver seguimientos</Button>
         </div>}
         {treatmentAlerts.error && <p role="alert" className="mb-3 text-sm">
           No se pudieron actualizar los avisos de tratamiento. <button type="button" className="underline" onClick={treatmentAlerts.load}>Reintentar</button>
         </p>}
         <TabsList className="flex-wrap h-auto gap-1 bg-white/60 backdrop-blur p-1.5 shadow-sm">
           <TabsTrigger value="agenda" className={tabBtn}><CalendarDays className="w-4 h-4" />Agenda</TabsTrigger>
-          <TabsTrigger value="seguimiento" className={tabBtn}><Bell className="w-4 h-4" />Seguimiento</TabsTrigger>
           <TabsTrigger value="resumen" className={tabBtn}><LayoutGrid className="w-4 h-4" />Resumen</TabsTrigger>
           <TabsTrigger value="servicios" className={tabBtn}><Scissors className="w-4 h-4" />Servicios</TabsTrigger>
           <TabsTrigger value="categorias" className={tabBtn}><Tag className="w-4 h-4" />Categorías</TabsTrigger>
@@ -132,7 +130,6 @@ export default function BookingManager({ supabase, profile, treatmentAlerts }) {
         <div className="mt-4">
           <TabsContent value="agenda"><WeeklyCalendar supabase={supabase} profile={profile} staff={data.staff} services={data.services} staffServices={data.staffServices} onDataChange={loadAll} /></TabsContent>
           <TabsContent value="resumen"><BookingOverview appts={data.appts} staff={data.staff} /></TabsContent>
-          <TabsContent value="seguimiento"><TreatmentFollowups supabase={supabase} onUpdate={treatmentAlerts.load} /></TabsContent>
           <TabsContent value="servicios"><ServicesManager supabase={supabase} services={data.services} categories={data.categories} onReload={loadAll} /></TabsContent>
           <TabsContent value="categorias"><ServiceCategoriesManager supabase={supabase} categories={data.categories} onReload={loadAll} /></TabsContent>
           <TabsContent value="profesionales"><StaffManager supabase={supabase} staff={data.staff} services={data.services} staffServices={data.staffServices} categories={data.categories} onReload={loadAll} /></TabsContent>

@@ -10,7 +10,7 @@ import ServiceCheckoutManager from '@/app/components/booking/ServiceCheckoutMana
 import PersonnelManager from '@/app/components/booking/PersonnelManager'
 import ServicesReport from '@/app/components/booking/ServicesReport'
 import FinanceManager from '@/app/components/booking/FinanceManager'
-import TreatmentNotifications, { useTreatmentReminders } from '@/app/components/booking/TreatmentNotifications'
+import TreatmentNotifications, { TreatmentFollowups, useTreatmentReminders } from '@/app/components/booking/TreatmentNotifications'
 import { hasBookings } from '@/lib/business'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -753,10 +753,17 @@ export default function Dashboard({ user, profile, onLogout }) {
                 aria-label={treatmentCount + ' avisos de tratamiento'}>{treatmentCount}</span>}
             </TabsTrigger>
             {hasBookings(profile.business_type) && (
-              <TabsTrigger value="agenda" className="gap-2 data-[state=active]:gradient-brand data-[state=active]:text-white data-[state=active]:shadow-md">
-                <CalendarDays className="w-4 h-4" /> Agenda
-                {dueCount > 0 && <Badge aria-label={dueCount + ' tratamientos de hoy o vencidos'}>{dueCount}</Badge>}
-              </TabsTrigger>
+              <div role="presentation" className="inline-flex items-center gap-1">
+                <TabsTrigger value="agenda" className="gap-2 data-[state=active]:gradient-brand data-[state=active]:text-white data-[state=active]:shadow-md">
+                  <CalendarDays className="w-4 h-4" /> Agenda
+                </TabsTrigger>
+                <TabsTrigger value="seguimiento" className="gap-2 data-[state=active]:gradient-brand data-[state=active]:text-white data-[state=active]:shadow-md">
+                  <Bell className="w-4 h-4" aria-hidden="true" /> Seguimiento
+                  {dueCount > 0 && <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-xs font-semibold text-white" title="Tratamientos de hoy o vencidos">
+                    {dueCount}<span className="sr-only">{dueCount === 1 ? ' tratamiento de hoy o vencido' : ' tratamientos de hoy o vencidos'}</span>
+                  </span>}
+                </TabsTrigger>
+              </div>
             )}
             {hasBookings(profile.business_type) && (
               <TabsTrigger value="cobros" className="gap-2 data-[state=active]:gradient-brand data-[state=active]:text-white data-[state=active]:shadow-md">
@@ -802,7 +809,12 @@ export default function Dashboard({ user, profile, onLogout }) {
           {/* Inicio / Dashboard Tab */}
           {hasBookings(profile.business_type) && (
             <TabsContent value="agenda">
-              <BookingManager supabase={supabase} profile={profile} treatmentAlerts={treatmentAlerts} />
+              <BookingManager supabase={supabase} profile={profile} treatmentAlerts={treatmentAlerts} onOpenFollowups={() => setActiveTab('seguimiento')} />
+            </TabsContent>
+          )}
+          {hasBookings(profile.business_type) && (
+            <TabsContent value="seguimiento">
+              <TreatmentFollowups supabase={supabase} onUpdate={treatmentAlerts.load} />
             </TabsContent>
           )}
           {hasBookings(profile.business_type) && (
