@@ -10,7 +10,7 @@ import ServiceCheckoutManager from '@/app/components/booking/ServiceCheckoutMana
 import PersonnelManager from '@/app/components/booking/PersonnelManager'
 import ServicesReport from '@/app/components/booking/ServicesReport'
 import FinanceManager from '@/app/components/booking/FinanceManager'
-import TreatmentNotifications from '@/app/components/booking/TreatmentNotifications'
+import TreatmentNotifications, { useTreatmentReminders } from '@/app/components/booking/TreatmentNotifications'
 import { hasBookings } from '@/lib/business'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -80,8 +80,6 @@ async function authFetch(supabase, url, options = {}) {
 
 export default function Dashboard({ user, profile, onLogout }) {
   const [activeTab, setActiveTab] = useState('inicio')
-  const [treatmentCount, setTreatmentCount] = useState(0)
-  const [reminderRevision, setReminderRevision] = useState(0)
   const [settings, setSettings] = useState(null)
   const [categories, setCategories] = useState([])
   const [products, setProducts] = useState([])
@@ -106,6 +104,9 @@ export default function Dashboard({ user, profile, onLogout }) {
   const [orderDateFilter, setOrderDateFilter] = useState('')
 
   const supabase = createClient()
+  const treatmentAlerts = useTreatmentReminders(supabase, hasBookings(profile?.business_type))
+  const treatmentCount = treatmentAlerts.data?.total || 0
+  const dueCount = (treatmentAlerts.data?.todayCount || 0) + (treatmentAlerts.data?.overdueCount || 0)
   const businessConfig = BUSINESS_LABELS[profile.business_type] || BUSINESS_LABELS.ecommerce
   const inventoryProducts = products.filter(product => product.item_type !== 'service')
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : ''
@@ -754,6 +755,7 @@ export default function Dashboard({ user, profile, onLogout }) {
             {hasBookings(profile.business_type) && (
               <TabsTrigger value="agenda" className="gap-2 data-[state=active]:gradient-brand data-[state=active]:text-white data-[state=active]:shadow-md">
                 <CalendarDays className="w-4 h-4" /> Agenda
+                {dueCount > 0 && <Badge aria-label={dueCount + ' tratamientos de hoy o vencidos'}>{dueCount}</Badge>}
               </TabsTrigger>
             )}
             {hasBookings(profile.business_type) && (
@@ -800,13 +802,13 @@ export default function Dashboard({ user, profile, onLogout }) {
           {/* Inicio / Dashboard Tab */}
           {hasBookings(profile.business_type) && (
             <TabsContent value="agenda">
-              <BookingManager supabase={supabase} profile={profile} />
+              <BookingManager supabase={supabase} profile={profile} treatmentAlerts={treatmentAlerts} />
             </TabsContent>
           )}
           {hasBookings(profile.business_type) && (
             <TabsContent value="cobros" forceMount className={activeTab === 'cobros' ? '' : 'hidden'}>
               <ServiceCheckoutManager supabase={supabase} active={activeTab === 'cobros'} currencySymbol={getCurrencySymbol()}
-                onReminderSaved={() => setReminderRevision(value => value + 1)} />
+                onReminderSaved={treatmentAlerts.load} />
             </TabsContent>
           )}
           {hasBookings(profile.business_type) && (
@@ -824,7 +826,7 @@ export default function Dashboard({ user, profile, onLogout }) {
           <TabsContent value="inicio" forceMount className={activeTab === 'inicio' ? '' : 'hidden'}>
             <div className="space-y-6">
               {hasBookings(profile.business_type) && (
-                <TreatmentNotifications supabase={supabase} refreshKey={reminderRevision} onCountChange={setTreatmentCount} />
+                <TreatmentNotifications supabase={supabase} feed={treatmentAlerts} />
               )}
               {/* Low stock alert */}
               {stats?.lowStock?.length > 0 && (

@@ -10,11 +10,13 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 const endpoint = '/api/booking/treatment-reminders'
-const reminderLabels = { overdue: 'Vencido', today: 'Para hoy', tomorrow: 'Para mañana' }
+const pageSize = 24
+const reminderLabels = { overdue: 'Vencido', today: 'Para hoy', tomorrow: 'Para mañana', future: 'Programado' }
 const reminderStyles = {
   overdue: 'border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40',
   today: 'border-violet-200 bg-violet-50 dark:border-violet-800 dark:bg-violet-950/40',
   tomorrow: 'border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/40',
+  future: 'border-border bg-background',
 }
 
 function whatsappLink({ customer_name: name, customer_phone: phone, due_on: date, kind }) {
@@ -32,31 +34,31 @@ function whatsappLink({ customer_name: name, customer_phone: phone, due_on: date
   return 'https://wa.me/' + number + '?text=' + encodeURIComponent(message)
 }
 
-export default function TreatmentNotifications({ supabase, refreshKey, onCountChange }) {
-  const [data, setData] = useState(null)
-  const [error, setError] = useState(false)
-  const [busy, setBusy] = useState(null)
+export function useTreatmentReminders(supabase, enabled, url = endpoint) {
+  const [response, setResponse] = useState(null)
+  const [failedUrl, setFailedUrl] = useState(null)
   const request = useRef(null)
 
   const load = useCallback(async () => {
+    if (!enabled) return
     request.current?.abort()
     const controller = new AbortController()
     request.current = controller
     try {
-      const res = await authFetch(supabase, endpoint, { cache: 'no-store', signal: controller.signal })
+      const res = await authFetch(supabase, url, { cache: 'no-store', signal: controller.signal })
       if (!res.ok) throw new Error()
       const result = await res.json()
       if (!controller.signal.aborted) {
-        setData(result)
-        setError(false)
-        onCountChange(result.total)
+        setResponse({ url, data: result })
+        setFailedUrl(null)
       }
     } catch {
-      if (!controller.signal.aborted) setError(true)
+      if (!controller.signal.aborted) setFailedUrl(url)
     }
-  }, [supabase, onCountChange])
+  }, [supabase, enabled, url])
 
   useEffect(() => {
+    if (!enabled) return
     load()
     const refresh = () => { if (document.visibilityState === 'visible') load() }
     const timer = window.setInterval(refresh, 60_000)
@@ -68,7 +70,27 @@ export default function TreatmentNotifications({ supabase, refreshKey, onCountCh
       document.removeEventListener('visibilitychange', refresh)
       window.removeEventListener('focus', refresh)
     }
-  }, [load, refreshKey])
+  }, [load, enabled])
+
+  return { data: enabled && response?.url === url ? response.data : null, error: failedUrl === url, load }
+}
+
+export function TreatmentFollowups({ supabase, onUpdate }) {
+  const [page, setPage] = useState(0)
+  const feed = useTreatmentReminders(supabase, true, endpoint + '?scope=all&limit=' + pageSize + '&offset=' + page * pageSize)
+  const total = feed.data?.total
+  useEffect(() => {
+    if (total != null && page > 0 && page * pageSize >= total) {
+      setPage(Math.max(0, Math.ceil(total / pageSize) - 1))
+    }
+  }, [page, total])
+  return <TreatmentNotifications supabase={supabase} feed={feed} onUpdate={onUpdate} page={page} setPage={setPage} />
+}
+
+export default function TreatmentNotifications({ supabase, feed, onUpdate, page, setPage }) {
+  const { data, error, load } = feed
+  const [busy, setBusy] = useState(null)
+  const followup = page !== undefined
 
   const update = async (reminder, status) => {
     if (busy) return
@@ -79,13 +101,13 @@ export default function TreatmentNotifications({ supabase, refreshKey, onCountCh
         method: 'PUT', body: JSON.stringify({ status }),
       })
       if (!res.ok) {
-        if (res.status === 404) await load()
+        if (res.status === 404) await Promise.all([load(), onUpdate?.()])
         const result = await res.json()
         throw new Error(result.error)
       }
       if (status === 'completed') toast.success('Tratamiento marcado como completado')
       if (status === 'dismissed') toast.success('Aviso descartado')
-      await load()
+      await Promise.all([load(), onUpdate?.()])
     } catch (err) {
       toast.error(err.message || 'No se pudo actualizar el recordatorio.')
     } finally {
@@ -99,7 +121,12 @@ export default function TreatmentNotifications({ supabase, refreshKey, onCountCh
       <Button size="sm" variant="outline" onClick={load}>Reintentar</Button>
     </CardContent></Card>
   }
-  if (!data?.total) return null
+  if (!data?.total) {
+    if (!followup) return null
+    return <Card><CardContent className="p-5 text-sm" role="status">
+      {data ? 'No hay tratamientos pendientes de seguimiento.' : 'Cargando seguimientos…'}
+    </CardContent></Card>
+  }
 
   const urgentCount = Number(data.todayCount || 0) + Number(data.overdueCount || 0)
   const headline = data.overdueCount > 0
@@ -114,8 +141,11 @@ export default function TreatmentNotifications({ supabase, refreshKey, onCountCh
       : 'border-amber-400 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/40'
 
   return (
-    <Card className={`border-2 shadow-md ${highlight}`} role="status">
-      <CardHeader className="space-y-3 pb-4">
+    <Card className={followup ? '' : `border-2 shadow-md ${highlight}`}>
+      {followup ? <CardHeader>
+        <CardTitle>Seguimiento de tratamientos</CardTitle>
+        <p className="text-sm text-muted-foreground">{data.total} {data.total === 1 ? 'tratamiento pendiente' : 'tratamientos pendientes'}</p>
+      </CardHeader> : <CardHeader className="space-y-3 pb-4" role="status">
         <div className="flex items-start gap-3">
           <div className="rounded-xl bg-white/80 p-2.5 text-violet-700 dark:bg-black/20 dark:text-violet-300">
             <Bell className="size-6" />
@@ -132,7 +162,7 @@ export default function TreatmentNotifications({ supabase, refreshKey, onCountCh
           {data.tomorrowCount > 0 && <span>{data.tomorrowCount} para mañana</span>}
           {data.overdueCount > 0 && <span className="font-medium text-red-700 dark:text-red-400">{data.overdueCount} {data.overdueCount === 1 ? 'vencido' : 'vencidos'}</span>}
         </div>
-      </CardHeader>
+      </CardHeader>}
       <CardContent className="pb-5">
         {error && <p className="mb-2 text-sm text-muted-foreground" role="alert">No se pudo actualizar la lista. <button type="button" className="underline" onClick={load}>Reintentar</button></p>}
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -160,6 +190,11 @@ export default function TreatmentNotifications({ supabase, refreshKey, onCountCh
             )
           })}
         </div>
+        {followup && data.total > pageSize && <nav aria-label="Páginas de seguimientos" className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <Button variant="outline" size="sm" disabled={page === 0 || !!busy} onClick={() => setPage(page - 1)}>Anterior</Button>
+          <span className="text-sm">Página {page + 1} de {Math.ceil(data.total / pageSize)}</span>
+          <Button variant="outline" size="sm" disabled={(page + 1) * pageSize >= data.total || !!busy} onClick={() => setPage(page + 1)}>Siguiente</Button>
+        </nav>}
       </CardContent>
     </Card>
   )
